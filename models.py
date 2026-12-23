@@ -85,6 +85,28 @@ class StandardDiscount(DiscountPolicy):
         return f"StandardDiscount(percent={self._percent})"
 
 
+class BulkOrderDiscount(StandardDiscount):
+    """Discount policy granting an extra percentage off when total quantity meets a threshold."""
+
+    def __init__(self, percent: float = 0.0, min_qty: int = 20, extra: float = 2.0) -> None:
+        super().__init__(percent)
+        if isinstance(min_qty, bool) or not isinstance(min_qty, int) or min_qty < 0:
+            raise ValueError("min_qty must be a non-negative integer.")
+        if isinstance(extra, bool) or not isinstance(extra, (int, float)) or extra < 0:
+            raise InvalidDiscountError("Extra bulk discount cannot be negative.")
+        self.min_qty = min_qty
+        self.extra = float(extra)
+
+    def net_amount(self, gross: float, total_qty: int = 0) -> float:
+        effective = self._percent + self.extra if total_qty >= self.min_qty else self._percent
+        return round(float(gross) * (1.0 - effective / 100.0), 2)
+
+    def __repr__(self) -> str:
+        return (
+            f"BulkOrderDiscount(percent={self._percent}, "
+            f"min_qty={self.min_qty}, extra={self.extra})"
+        )
+
 
 class Product:
     """Catalog product with validated pricing and encapsulated stock quantity."""
