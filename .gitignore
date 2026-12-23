@@ -1,0 +1,16 @@
+# Runtime database and log files
+*.db
+*.sqlite
+*.sqlite3
+app.log
+
+# Python artifacts
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+.pytest_cache/
+
+# Note: report.json is intentionally tracked for Part B9 / Section 3 verification.
