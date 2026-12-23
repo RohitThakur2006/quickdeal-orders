@@ -1,0 +1,23 @@
+{
+  "generated_on": "2026-12-23",
+  "orders_counted": 6,
+  "total_net_value": 3664050.0,
+  "by_priority": {
+    "High Value": 3,
+    "Standard": 3
+  },
+  "top_customers": [
+    {
+      "customer": "Apex Solutions",
+      "net_value": 3387800.0
+    },
+    {
+      "customer": "Nova Healthcare",
+      "net_value": 114750.0
+    },
+    {
+      "customer": "BrightEdge Retail",
+      "net_value": 85500.0
+    }
+  ]
+}
