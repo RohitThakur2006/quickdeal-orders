@@ -1,0 +1,12 @@
+2026-12-23 11:39:41 | WARN | Failed login attempt for username meera
+2026-12-23 11:39:51 | INFO | User meera logged in (CLERK)
+2026-12-23 11:40:22 | INFO | Order 1007 created for customer 2, net 13015.00
+2026-12-23 11:40:44 | WARN | Discount 20.00% denied for role CLERK
+2026-12-23 11:42:50 | INFO | Order 1002 shipped
+2026-12-23 11:43:28 | INFO | Order 1008 created for customer 1, net 3195290.00
+2026-12-23 11:43:36 | ERROR | Ship order 1008 failed: Insufficient stock for Laptop Pro 14. Available: 40, Requested: 50
+2026-12-23 11:43:36 | INFO | Transaction rolled back for order 1008
+2026-12-23 11:43:56 | INFO | Order 1007 cancelled by meera: Customer changed requirements
+2026-12-23 11:44:01 | INFO | Report exported to C:\Users\rohit_t\OneDrive - LevelShift\Desktop\Mini Project\quickdeal-orders\report.json
+2026-12-23 11:46:08 | WARN | Duplicate customer email rejected: accounts@apex.example
+2026-12-23 11:46:08 | WARN | Ship order 1002 rejected: Order 1002 is already Shipped.
