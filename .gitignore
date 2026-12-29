@@ -14,3 +14,5 @@ venv/
 .pytest_cache/
 
 # Note: report.json is intentionally tracked for Part B9 / Section 3 verification.
+
+DEEPSEEK_SCREENSHOT_INSTRUCTIONS.md
