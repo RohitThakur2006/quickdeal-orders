@@ -91,5 +91,5 @@ This matches `schema.sql` with `PRAGMA foreign_keys = ON`.
 ## 3. Index Note (B3 — Q8)
 
 1. The B-tree index `idx_orders_customer` on `orders(customer_id)` lets SQLite jump directly to matching order rows (`SEARCH orders USING INDEX idx_orders_customer (customer_id=?)`) instead of performing a full table scan (`SCAN orders`).
-2. Read-heavy queries that filter or join orders by `customer_id` become significantly faster as the `orders` table grows (on the tiny 6-row seed table, SQLite's cost-based optimizer still scans `order_items` first for Q3, while the direct `WHERE customer_id = 1` lookup immediately switches to `idx_orders_customer`).
+2. Read-heavy queries that filter or join orders by `customer_id` become significantly faster as the `orders` table grows (in `queries.sql` Q8a/Q8c, using `CROSS JOIN orders o ON o.customer_id = c.customer_id` causes SQLite's optimizer to switch directly from an automatic partial covering index to **`SEARCH o USING INDEX idx_orders_customer (customer_id=?)`** even on the 6-row seed table).
 3. The trade-off is extra disk storage and slightly slower writes (`INSERT`, `UPDATE` on `customer_id`, `DELETE`), because SQLite must update the index alongside the table on every modification.
