@@ -335,11 +335,20 @@ class TestConstraintsTransactionsAndSecurity(QuickDealTestBase):
         self.assertEqual(str(cancel_ctx.exception), f"Order {huge_id} not found.")
 
     def test_cli_reports_and_search_wording(self) -> None:
-        """CLI Reports and Search Customer match assessment brief wording."""
+        """CLI Reports (order + tuple types) and Search Customer match assessment brief wording."""
+        rep = self.service.get_reports()
+        self.assertIsInstance(rep["top_customers"][0], tuple)
+        self.assertEqual(rep["top_customers"][0], ("Apex Solutions", 127300.00))
+
         rep_buf = StringIO()
         with patch("sys.stdout", rep_buf):
             main.handle_reports(self.service)
-        self.assertIn("Total net value (excl. cancelled): 403550.00", rep_buf.getvalue())
+        out = rep_buf.getvalue()
+        idx_net = out.find("Total net value (excl. cancelled): 403550.00")
+        idx_cnt = out.find("Orders counted: 5")
+        self.assertNotEqual(idx_net, -1)
+        self.assertNotEqual(idx_cnt, -1)
+        self.assertLess(idx_net, idx_cnt)
 
         search_buf = StringIO()
         with patch("builtins.input", return_value="nov"), patch("sys.stdout", search_buf):
@@ -348,6 +357,53 @@ class TestConstraintsTransactionsAndSecurity(QuickDealTestBase):
             search_buf.getvalue().strip(),
             "3 | Nova Healthcare | Healthcare | Coimbatore",
         )
+
+    def test_cli_s10_blank_reason_reprompts_and_cancels(self) -> None:
+        """CLI S10 re-prompts on blank cancellation reason instead of returning to menu."""
+        order = self.service.place_order(self.meera, 2, {"P003": 3, "P002": 4}, 5)
+        buf = StringIO()
+        with patch("builtins.input", side_effect=[str(order.order_id), "", "   ", "Customer changed requirements"]), patch("sys.stdout", buf):
+            main.handle_cancel_order(self.service, self.meera)
+        out = buf.getvalue()
+        self.assertEqual(out.count("A cancellation reason is required."), 2)
+        self.assertIn(f"Order {order.order_id} cancelled.", out)
+        self.assertEqual(self.repo.get(order.order_id).status, "Cancelled")
+
+    def test_cli_invalid_inputs_reprompt(self) -> None:
+        """CLI re-prompts on invalid email, negative price, and 35% discount."""
+        c_buf = StringIO()
+        with patch("builtins.input", side_effect=["Bad Email Co", "Tech", "Pune", "invalid-email", "ok@example.com"]), patch("sys.stdout", c_buf):
+            main.handle_add_customer(self.service)
+        self.assertIn("Customer email must contain '@'.", c_buf.getvalue())
+        self.assertIn("added:", c_buf.getvalue())
+
+        p_buf = StringIO()
+        with patch("builtins.input", side_effect=["P900", "Widget", "Accessories", "-50", "0", "250", "10"]), patch("sys.stdout", p_buf):
+            main.handle_add_product(self.service)
+        self.assertEqual(p_buf.getvalue().count("Unit price must be greater than 0."), 2)
+        self.assertIn("Product P900 added:", p_buf.getvalue())
+
+        o_buf = StringIO()
+        with patch("builtins.input", side_effect=["1", "P002", "1", "", "35", "5", "N"]), patch("sys.stdout", o_buf):
+            main.handle_place_order(self.service, self.meera)
+        self.assertIn("Discount must be between 0 and 30 percent.", o_buf.getvalue())
+        self.assertIn("Order 1007 created", o_buf.getvalue())
+
+    def test_huge_quantity_and_stock_rejected(self) -> None:
+        """Huge order quantities and product stock values raise ValueError instead of OverflowError."""
+        huge = 10**30
+        with self.assertRaises(ValueError):
+            Product(None, "P999", "Huge Stock", "Accessories", 100.0, huge)
+        prod = self.repo.get_product_by_code("P002")
+        with self.assertRaises(ValueError):
+            OrderItem(prod, huge)
+        with self.assertRaises(ValueError):
+            self.service.place_order(self.meera, 1, {"P002": huge}, 0)
+
+    def test_search_percent_wildcard_escaped(self) -> None:
+        """Searching literal '%' or '_' does not return every customer."""
+        self.assertEqual(self.service.search_customers("%"), [])
+        self.assertEqual(self.service.search_customers("_"), [])
 
     def test_b6_double_ship_raises_order_state_error(self) -> None:
         """B6 #5: Shipping order 1002 a second time raises OrderStateError."""

@@ -12,6 +12,20 @@ class QuickDealError(Exception):
     """Base exception for all QuickDeal domain errors."""
 
 
+SQLITE_INT64_MAX = (1 << 63) - 1
+
+
+def _validate_sqlite_int(value: object, field_name: str, *, allow_zero: bool = False) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{field_name} must be a whole number.")
+    if (allow_zero and value < 0) or (not allow_zero and value <= 0):
+        cmp_msg = "a non-negative integer" if allow_zero else "a positive integer"
+        raise ValueError(f"{field_name} must be {cmp_msg}.")
+    if value > SQLITE_INT64_MAX:
+        raise ValueError(f"{field_name} exceeds maximum supported integer ({SQLITE_INT64_MAX}).")
+    return value
+
+
 class InsufficientStockError(QuickDealError):
     """Raised when a product does not have enough stock to fulfill a request."""
 
@@ -150,8 +164,7 @@ class Product:
             or float(unit_price) <= 0.0
         ):
             raise ValueError("Unit price must be a finite number greater than 0.")
-        if isinstance(stock_qty, bool) or not isinstance(stock_qty, int) or stock_qty < 0:
-            raise ValueError("Stock quantity must be a non-negative integer.")
+        stock_qty = _validate_sqlite_int(stock_qty, "Stock quantity", allow_zero=True)
 
         self.product_id = product_id
         self.product_code = product_code.strip()
@@ -229,8 +242,7 @@ class OrderItem:
         unit_price: Optional[float] = None,
         item_id: Optional[int] = None,
     ) -> None:
-        if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
-            raise ValueError("Quantity must be a positive integer.")
+        quantity = _validate_sqlite_int(quantity, "Quantity", allow_zero=False)
         if unit_price is None:
             price = product.unit_price
         else:

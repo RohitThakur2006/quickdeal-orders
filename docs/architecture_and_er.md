@@ -89,7 +89,7 @@ flowchart TD
     end
 
     subgraph Database["Database & Persistent Artefacts"]
-        DB[("quickdeal.db (SQLite)<br/>6 Tables, v_order_summary View,<br/>idx_orders_customer Index, FK PRAGMA")]
+        DB[("quickdeal.db (SQLite)<br/>6 Tables, v_order_summary View,<br/>FK PRAGMA (idx_orders_customer in Q8b)")]
         LOG["app.log<br/>INFO / WARN / ERROR"]
         JSON["report.json<br/>Menu 9 Export"]
     end
@@ -104,7 +104,7 @@ flowchart TD
 - **Presentation tier (`main.py`):** Handles terminal interaction, menu routing, safe type conversion (`int`/`float` loops), and user-friendly messages. Contains no SQL and no pricing rules.
 - **Business logic tier (`service.py`, `models.py`):** Enforces shared rules **R1–R8**, RBAC checks, polymorphic discount policies, stock encapsulation, custom exception handling, and audit logging.
 - **Data access tier (`repository.py`):** Implements the abstract `Repository` interface (`add`, `get`, `update`, `delete`) over SQLite using strictly parameterized queries and explicit `COMMIT`/`ROLLBACK` transaction boundaries.
-- **Database (`quickdeal.db`):** Stores normalized relational data with integrity constraints, reporting view `v_order_summary`, and query index `idx_orders_customer`.
+- **Database (`quickdeal.db`):** Stores normalized relational data with integrity constraints and reporting view `v_order_summary`. Index `idx_orders_customer` is intentionally created in `queries.sql` Q8b (not pre-created in `schema.sql` / fresh `quickdeal.db`) so Q8 can demonstrate the before/after `EXPLAIN QUERY PLAN` switch.
 
 ---
 

@@ -25,7 +25,6 @@ quickdeal-orders/
 ├── report.json                         # Generated JSON report from scenario S11
 ├── app.log                             # Sample run audit log (ignored by .gitignore; force-added for B9)
 ├── .gitignore                          # Ignores *.db, app.log, __pycache__/, .venv/
-├── DEEPSEEK_SCREENSHOT_INSTRUCTIONS.md # Step-by-step screenshot capture guide (used with DeepSeek)
 └── README.md
 ```
 
@@ -89,7 +88,7 @@ Menu options:
 
 ## Run SQL Queries & Constraint Tests
 
-All **B2 constraint tests** (5 failing cases) and **B3 queries (Q1–Q8, `v_order_summary`, `EXPLAIN QUERY PLAN` before/after `idx_orders_customer`)** live in [queries.sql](./queries.sql). Run them via `sqlite3` (if installed) or Python's built-in `sqlite3` module. Step-by-step PowerShell screenshot commands (authored for DeepSeek computer-use evidence capture) are documented in [DEEPSEEK_SCREENSHOT_INSTRUCTIONS.md](./DEEPSEEK_SCREENSHOT_INSTRUCTIONS.md).
+All **B2 constraint tests** (5 failing cases) and **B3 queries (Q1–Q8, `v_order_summary`, `EXPLAIN QUERY PLAN` before/after `idx_orders_customer`)** live in [queries.sql](./queries.sql). Run them via `sqlite3` (if installed) or Python's built-in `sqlite3` module.
 
 ## Documentation Index (`docs/`)
 

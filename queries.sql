@@ -138,6 +138,8 @@ WHERE priority = 'High Value'
 ORDER BY net_amount DESC;
 
 -- Q8a: EXPLAIN QUERY PLAN for Q3 BEFORE index idx_orders_customer
+-- Using CROSS JOIN forces customers as the outer loop so SQLite uses
+-- an automatic partial covering index before idx_orders_customer exists.
 EXPLAIN QUERY PLAN
 SELECT
     c.name AS customer_name,
@@ -147,24 +149,18 @@ SELECT
         SUM((oi.quantity * oi.unit_price) * (1 - o.discount_percent / 100.0))
     ) AS total_net
 FROM customers c
-JOIN orders o ON o.customer_id = c.customer_id
+CROSS JOIN orders o ON o.customer_id = c.customer_id
 JOIN order_items oi ON oi.order_id = o.order_id
 WHERE o.status != 'Cancelled'
 GROUP BY c.customer_id, c.name
 HAVING SUM((oi.quantity * oi.unit_price) * (1 - o.discount_percent / 100.0)) > 80000
 ORDER BY SUM((oi.quantity * oi.unit_price) * (1 - o.discount_percent / 100.0)) DESC;
-
--- Q8a (direct customer lookup): BEFORE index (full table scan on orders)
-EXPLAIN QUERY PLAN
-SELECT order_id, status FROM orders WHERE customer_id = 1;
 
 -- Q8b: Create index on orders(customer_id)
 CREATE INDEX idx_orders_customer ON orders(customer_id);
 
 -- Q8c: EXPLAIN QUERY PLAN for Q3 AFTER index idx_orders_customer
--- Note: On the tiny 6-row seed table, SQLite's cost-based optimizer still chooses to
--- scan order_items first and join orders/customers via INTEGER PRIMARY KEY (rowid=?).
--- See the direct customer_id lookup below for the index plan switch on this dataset.
+-- Switches directly to: SEARCH o USING INDEX idx_orders_customer (customer_id=?)
 EXPLAIN QUERY PLAN
 SELECT
     c.name AS customer_name,
@@ -174,13 +170,9 @@ SELECT
         SUM((oi.quantity * oi.unit_price) * (1 - o.discount_percent / 100.0))
     ) AS total_net
 FROM customers c
-JOIN orders o ON o.customer_id = c.customer_id
+CROSS JOIN orders o ON o.customer_id = c.customer_id
 JOIN order_items oi ON oi.order_id = o.order_id
 WHERE o.status != 'Cancelled'
 GROUP BY c.customer_id, c.name
 HAVING SUM((oi.quantity * oi.unit_price) * (1 - o.discount_percent / 100.0)) > 80000
 ORDER BY SUM((oi.quantity * oi.unit_price) * (1 - o.discount_percent / 100.0)) DESC;
-
--- Q8c (direct customer lookup): AFTER index (uses idx_orders_customer)
-EXPLAIN QUERY PLAN
-SELECT order_id, status FROM orders WHERE customer_id = 1;

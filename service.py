@@ -288,7 +288,10 @@ class QuickDealService:
             "orders_counted": report["orders_counted"],
             "total_net_value": report["total_net_value"],
             "by_priority": report["by_priority"],
-            "top_customers": report["top_customers"],
+            "top_customers": [
+                {"customer": name, "net_value": net_val}
+                for name, net_val in report["top_customers"]
+            ],
         }
         path = Path(output_path)
         if path.parent and str(path.parent) not in ("", "."):

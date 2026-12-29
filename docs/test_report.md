@@ -1,7 +1,7 @@
 # QuickDeal Order Manager — Test Report (B7)
 
 **Test Runner:** `python -m unittest discover -s tests -v` (in-memory SQLite `:memory:` seeded from `schema.sql` + `seed.sql`)  
-**Run Summary:** **`Ran 26 tests in 0.534s` — `OK`** (`0` failures, `0` errors)
+**Run Summary:** **`Ran 30 tests in 0.640s` — `OK`** (`0` failures, `0` errors)
 
 ## 1. Core Unit Tests (`TC01`–`TC10`) & Integration Test (`IT01`)
 
@@ -37,7 +37,11 @@
 | **Draft Ship Guard** | Call `ship_order_atomic()` on a `Draft` order | Raises `OrderStateError` | `OrderStateError` raised cleanly | **Pass** |
 | **Non-Finite Floats** | Pass `nan`, `inf`, `-inf` into models & `prompt_float()` | Rejected cleanly | Rejected across models and `prompt_float()` | **Pass** |
 | **Huge SQLite IDs** | Query/delete/ship/cancel with `10**30` ID | No `OverflowError` crash | Handled cleanly (returns `None` / friendly error) | **Pass** |
-| **CLI Wording** | Reports & search customer output | Matches assessment brief verbatim | `Total net value (excl. cancelled): 403550.00`; `3 \| Nova Healthcare \| Healthcare \| Coimbatore` | **Pass** |
+| **CLI Wording & Order** | Reports (`Total net value` before `Orders counted`, tuple types) & search customer output | Matches assessment brief verbatim | Verified order, `tuple` type, and exact formatting | **Pass** |
+| **CLI S10 Loop** | Blank cancel reason entered twice via `handle_cancel_order()` | Re-prompts twice, then cancels `1007` | Printed `"A cancellation reason is required."` twice and cancelled `1007` | **Pass** |
+| **CLI Invalid Re-prompt** | Invalid email, negative/zero price, discount `35%` | Re-prompts cleanly without returning to menu | Re-prompted on all three and saved valid inputs | **Pass** |
+| **Huge Qty / Stock** | `10**30` stock or order quantity | Raises `ValueError` (no `OverflowError`) | `ValueError` raised across `Product`, `OrderItem`, and `place_order()` | **Pass** |
+| **Search Wildcard Escape** | `search_customers("%")` and `search_customers("_")` | Returns `[]` (no wildcard match-all) | Returned `[]` for both | **Pass** |
 
 ## 3. End-to-End CLI, `queries.sql` & Log Verification (Desktop Copy)
 

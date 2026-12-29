@@ -27,7 +27,11 @@ DEFAULT_REPORT_PATH = BASE_DIR / "report.json"
 MAX_LOGIN_ATTEMPTS = 3
 
 
-def prompt_int(prompt: str, min_value: Optional[int] = None) -> int:
+def prompt_int(
+    prompt: str,
+    min_value: Optional[int] = None,
+    max_value: Optional[int] = None,
+) -> int:
     """Repeatedly prompt until the user enters a valid integer."""
     while True:
         raw = input(prompt).strip()
@@ -39,7 +43,13 @@ def prompt_int(prompt: str, min_value: Optional[int] = None) -> int:
         if min_value is not None and value < min_value:
             print(f"Please enter a whole number >= {min_value}.")
             continue
+        if max_value is not None and value > max_value:
+            print(f"Please enter a whole number <= {max_value}.")
+            continue
         return value
+
+
+SQLITE_INT64_MAX = (1 << 63) - 1
 
 
 def prompt_float(
@@ -130,7 +140,12 @@ def handle_add_customer(service: QuickDealService) -> None:
     name = prompt_non_empty("Customer name: ")
     industry = input("Industry: ").strip()
     city = input("City: ").strip()
-    email = prompt_non_empty("Email: ")
+    while True:
+        email = prompt_non_empty("Email: ")
+        if "@" not in email:
+            print("Customer email must contain '@'.")
+            continue
+        break
     try:
         customer = service.add_customer(name, industry, city, email)
     except ValueError as exc:
@@ -143,8 +158,13 @@ def handle_add_product(service: QuickDealService) -> None:
     code = prompt_non_empty("Product code: ").upper()
     name = prompt_non_empty("Product name: ")
     category = prompt_non_empty("Category: ")
-    unit_price = prompt_float("Unit price: ")
-    stock_qty = prompt_int("Opening stock: ")
+    while True:
+        unit_price = prompt_float("Unit price: ")
+        if unit_price <= 0:
+            print("Unit price must be greater than 0.")
+            continue
+        break
+    stock_qty = prompt_int("Opening stock: ", min_value=0, max_value=SQLITE_INT64_MAX)
     try:
         product = service.add_product(code, name, category, unit_price, stock_qty)
     except ValueError as exc:
@@ -176,7 +196,7 @@ def handle_place_order(service: QuickDealService, user: User) -> None:
         if product is None:
             print(f"Product '{code}' not found.")
             continue
-        qty = prompt_int("Quantity: ", min_value=1)
+        qty = prompt_int("Quantity: ", min_value=1, max_value=SQLITE_INT64_MAX)
         seen_codes.add(code)
         cart[code] = qty
 
@@ -184,7 +204,12 @@ def handle_place_order(service: QuickDealService, user: User) -> None:
         print("No items added. Order cancelled.")
         return
 
-    discount_percent = prompt_float("Discount percent [0]: ", default=0.0)
+    while True:
+        discount_percent = prompt_float("Discount percent [0]: ", default=0.0)
+        if not (0.0 <= discount_percent <= 30.0):
+            print("Discount must be between 0 and 30 percent.")
+            continue
+        break
     use_bulk_raw = input("Apply bulk order policy (y/N): ").strip().lower()
     use_bulk = use_bulk_raw == "y"
 
@@ -236,7 +261,13 @@ def handle_ship_order(service: QuickDealService) -> None:
 
 def handle_cancel_order(service: QuickDealService, user: User) -> None:
     order_id = prompt_int("Order ID: ", min_value=1)
-    reason = input("Reason: ")
+    while True:
+        reason = input("Reason: ").strip()
+        if not reason:
+            service.logger.warning("Cancel order %s rejected: missing reason", order_id)
+            print("A cancellation reason is required.")
+            continue
+        break
     try:
         service.cancel_order(user, order_id, reason)
     except ValueError as exc:
@@ -268,14 +299,14 @@ def handle_view_order(service: QuickDealService) -> None:
 
 def handle_reports(service: QuickDealService) -> None:
     report = service.get_reports()
-    print(f"Orders counted: {report['orders_counted']}")
     print(f"Total net value (excl. cancelled): {report['total_net_value']:.2f}")
+    print(f"Orders counted: {report['orders_counted']}")
     print(
         f"High Value: {report['high_value_count']} | Standard: {report['standard_count']}"
     )
     print("Top customers:")
-    for idx, entry in enumerate(report["top_customers"], start=1):
-        print(f"  {idx}. {entry['customer']}: {entry['net_value']:.2f}")
+    for idx, (cust_name, net_val) in enumerate(report["top_customers"], start=1):
+        print(f"  {idx}. {cust_name}: {net_val:.2f}")
 
 
 def handle_search_customer(service: QuickDealService) -> None:

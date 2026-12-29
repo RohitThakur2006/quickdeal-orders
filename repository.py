@@ -436,16 +436,17 @@ class SqliteOrderRepository(Repository):
         return self._row_to_customer(row)
 
     def search_customers(self, text: str) -> list[Customer]:
-        """Search customers safely using parameterized LIKE across key text fields."""
-        pattern = f"%{text}%"
+        """Search customers safely using parameterized LIKE with wildcards escaped."""
+        escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
         rows = self.conn.execute(
             """
             SELECT customer_id, name, industry, city, email, created_at
             FROM customers
-            WHERE LOWER(name) LIKE LOWER(?)
-               OR LOWER(COALESCE(industry, '')) LIKE LOWER(?)
-               OR LOWER(COALESCE(city, '')) LIKE LOWER(?)
-               OR LOWER(email) LIKE LOWER(?)
+            WHERE LOWER(name) LIKE LOWER(?) ESCAPE '\\'
+               OR LOWER(COALESCE(industry, '')) LIKE LOWER(?) ESCAPE '\\'
+               OR LOWER(COALESCE(city, '')) LIKE LOWER(?) ESCAPE '\\'
+               OR LOWER(email) LIKE LOWER(?) ESCAPE '\\'
             ORDER BY customer_id ASC
             """,
             (pattern, pattern, pattern, pattern),
@@ -812,8 +813,8 @@ class SqliteOrderRepository(Repository):
             "standard_count": int(row["standard_count"]),
         }
 
-    def get_top_customers(self, limit: int = 3) -> list[dict[str, Any]]:
-        """Return top customers ranked by total net value of non-cancelled orders."""
+    def get_top_customers(self, limit: int = 3) -> list[tuple[str, float]]:
+        """Return top customers as (customer_name, net_value) tuples."""
         rows = self.conn.execute(
             """
             SELECT
@@ -827,10 +828,7 @@ class SqliteOrderRepository(Repository):
             """,
             (limit,),
         ).fetchall()
-        return [
-            {"customer": r["customer"], "net_value": float(r["net_value"])}
-            for r in rows
-        ]
+        return [(str(r["customer"]), float(r["net_value"])) for r in rows]
 
     def get_all_orders_summary(self) -> list[dict[str, Any]]:
         """Return every row from v_order_summary ordered by order_id."""
