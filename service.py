@@ -188,12 +188,16 @@ class QuickDealService:
                 "[DENIED] Discounts above 10% need a MANAGER login. Order not created."
             )
 
+        # Validate line totals, gross, and net bounds BEFORE persisting.
+        order.gross()
+        net_total = order.net()
+
         saved = self.repo.add(order)
         self.logger.info(
             "Order %s created for customer %s, net %.2f",
             saved.order_id,
             customer_id,
-            saved.net(),
+            net_total,
         )
         return saved
 

@@ -20,6 +20,8 @@ from models import (
     Customer,
     InsufficientStockError,
     InvalidDiscountError,
+    MAX_MONETARY_VALUE,
+    MAX_UNIT_PRICE,
     Order,
     OrderItem,
     OrderStateError,
@@ -399,6 +401,56 @@ class TestConstraintsTransactionsAndSecurity(QuickDealTestBase):
             OrderItem(prod, huge)
         with self.assertRaises(ValueError):
             self.service.place_order(self.meera, 1, {"P002": huge}, 0)
+
+    def test_huge_finite_price_overflow_rejected(self) -> None:
+        """Huge finite prices like 1e308 are rejected cleanly across models, service, and CLI."""
+        with self.assertRaises(ValueError) as p_ctx:
+            Product(None, "P998", "Huge Price", "Accessories", 1e308, 1)
+        self.assertEqual(str(p_ctx.exception), "Unit price exceeds supported numeric range.")
+
+        with self.assertRaises(ValueError) as p_cap_ctx:
+            self.service.add_product("P998", "Over Cap", "Accessories", MAX_UNIT_PRICE + 1, 1)
+        self.assertEqual(str(p_cap_ctx.exception), "Unit price exceeds supported numeric range.")
+
+        prod = self.repo.get_product_by_code("P002")
+        assert prod is not None
+        with self.assertRaises(ValueError) as oi_ctx:
+            OrderItem(prod, 1, unit_price=1e308)
+        self.assertEqual(str(oi_ctx.exception), "Unit price exceeds supported numeric range.")
+
+        # Direct huge monetary amount passed to discount policies / mutated order item
+        with self.assertRaises(ValueError) as d_ctx:
+            StandardDiscount(0).net_amount(1e308)
+        self.assertEqual(str(d_ctx.exception), "Order amount exceeds supported numeric range.")
+        with self.assertRaises(ValueError) as bd_ctx:
+            BulkOrderDiscount(0).net_amount(MAX_MONETARY_VALUE * 2, 20)
+        self.assertEqual(str(bd_ctx.exception), "Order amount exceeds supported numeric range.")
+
+        # Bypass via raw DB row must fail cleanly in place_order (never persist/report inf)
+        self.repo.conn.execute(
+            "INSERT INTO products (product_code, name, category_id, unit_price, stock_qty) "
+            "VALUES ('P997', 'Raw Huge', 2, 1e308, 5)"
+        )
+        with self.assertRaises(ValueError) as ord_ctx:
+            self.service.place_order(self.meera, 1, {"P997": 1}, 0)
+        self.assertEqual(str(ord_ctx.exception), "Unit price exceeds supported numeric range.")
+
+        # Line total overflow (finite price <= MAX_UNIT_PRICE * huge qty)
+        cap_prod = self.service.add_product("P996", "At Cap", "Accessories", MAX_UNIT_PRICE, 5000)
+        with self.assertRaises(ValueError) as gross_ctx:
+            self.service.place_order(self.meera, 1, {cap_prod.product_code: 2000}, 0)
+        self.assertEqual(str(gross_ctx.exception), "Order amount exceeds supported numeric range.")
+
+        # CLI re-prompts cleanly on 1e308 price
+        buf = StringIO()
+        with patch("builtins.input", side_effect=["P995", "CLI Bound", "Accessories", "1e308", "250", "5"]), patch("sys.stdout", buf):
+            main.handle_add_product(self.service)
+        self.assertIn("Unit price exceeds supported numeric range.", buf.getvalue())
+        self.assertIn("Product P995 added:", buf.getvalue())
+
+        # Reports remain finite and clean
+        report = self.service.get_reports()
+        self.assertEqual(report["total_net_value"], 403550.00)
 
     def test_search_percent_wildcard_escaped(self) -> None:
         """Searching literal '%' or '_' does not return every customer."""

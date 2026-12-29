@@ -11,6 +11,7 @@ from typing import Optional
 from models import (
     InsufficientStockError,
     InvalidDiscountError,
+    MAX_UNIT_PRICE,
     OrderStateError,
     User,
 )
@@ -162,6 +163,9 @@ def handle_add_product(service: QuickDealService) -> None:
         unit_price = prompt_float("Unit price: ")
         if unit_price <= 0:
             print("Unit price must be greater than 0.")
+            continue
+        if unit_price > MAX_UNIT_PRICE:
+            print("Unit price exceeds supported numeric range.")
             continue
         break
     stock_qty = prompt_int("Opening stock: ", min_value=0, max_value=SQLITE_INT64_MAX)

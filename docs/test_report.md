@@ -1,7 +1,7 @@
 # QuickDeal Order Manager — Test Report (B7)
 
 **Test Runner:** `python -m unittest discover -s tests -v` (in-memory SQLite `:memory:` seeded from `schema.sql` + `seed.sql`)  
-**Run Summary:** **`Ran 30 tests in 0.640s` — `OK`** (`0` failures, `0` errors)
+**Run Summary:** **`Ran 31 tests in 0.523s` — `OK`** (`0` failures, `0` errors)
 
 ## 1. Core Unit Tests (`TC01`–`TC10`) & Integration Test (`IT01`)
 
@@ -19,7 +19,7 @@
 | **TC10** | Priority label boundary | Net `99,999.99` and `100,000.00` | `Standard` and `High Value` | `Standard` and `High Value` | **Pass** |
 | **IT01** | Full S1–S11 integration test (`N` at S8) | Freshly seeded DB executing S1 through S11 in order | Stock `P003=110`, `P002=190`, `P001=40`; statuses `1002=Shipped`, `1007=Cancelled`, `1008=Submitted`; S8 net `3260500.00`; `report.json`: `orders_counted=6`, `total_net_value=3664050.00`, `High Value=3`, `Standard=3` | Stock `P003=110`, `P002=190`, `P001=40`; statuses `1002=Shipped`, `1007=Cancelled`, `1008=Submitted`; `report.json`: `orders_counted=6`, `total_net_value=3664050.0`, `by_priority={"High Value": 3, "Standard": 3}`, top customers: Apex `3387800.0`, Nova `114750.0`, BrightEdge `85500.0`; `app.log` contains `INFO`, `WARN`, `ERROR` | **Pass** |
 
-## 2. Additional Verification Coverage (B2, B6, B8 & Review Fixes — 15 Extra Unit Tests)
+## 2. Additional Verification Coverage (B2, B6, B8 & Review Fixes — 20 Extra Unit Tests)
 
 | Test Area | Scenario | Expected | Actual | Result |
 | --- | --- | --- | --- | --- |
@@ -42,10 +42,11 @@
 | **CLI Invalid Re-prompt** | Invalid email, negative/zero price, discount `35%` | Re-prompts cleanly without returning to menu | Re-prompted on all three and saved valid inputs | **Pass** |
 | **Huge Qty / Stock** | `10**30` stock or order quantity | Raises `ValueError` (no `OverflowError`) | `ValueError` raised across `Product`, `OrderItem`, and `place_order()` | **Pass** |
 | **Search Wildcard Escape** | `search_customers("%")` and `search_customers("_")` | Returns `[]` (no wildcard match-all) | Returned `[]` for both | **Pass** |
+| **Huge Finite Price Overflow (`1e308`)** | `1e308` / `MAX_UNIT_PRICE + 1` in `Product`, `service.add_product`, `OrderItem`, `StandardDiscount`, `BulkOrderDiscount`, raw-DB-bypass `place_order`, `MAX_UNIT_PRICE * 2000`, CLI re-prompt | Rejected with `ValueError` before DB commit; reports stay finite | Exact `ValueError` raised before `repo.add()`; CLI re-prompted; `get_reports()` stayed finite | **Pass** |
 
 ## 3. End-to-End CLI, `queries.sql` & Log Verification (Desktop Copy)
 
 | Check | Command / Artefact | Actual Observed Result | Status |
 | --- | --- | --- | --- |
 | **CLI S1–S11 + B6** | Fresh `quickdeal.db`, piped `python main.py` (`N` at S8) + B6 #2–#5 | Exited `0`; S8 `Gross 3260500.00 \| Discount 0.00% \| Net 3260500.00` (no `3195290`); S9 rollback `P003 = 110, P001 = 40`; S10 `"A cancellation reason is required."` then `"Order 1007 cancelled."`; `report.json` (`2026-12-29`, `orders_counted: 6`, `total_net_value: 3664050.0`, `High Value: 3`, `Standard: 3`, exact top 3); `app.log` (14 entries incl. `INFO`/`WARN`/`ERROR` and B6 #3/#4/#5 lines) | **Pass** |
-| **B3 `queries.sql`** | Fresh `:memory:` SQLite (`schema.sql` + `seed.sql`) | `QUERIES_SQL_VERIFIED_OK`: Q1–Q8 exact; Q2 strictly joins non-cancelled orders (verified `Education` drops when `1005` is cancelled); Q7 `Coimbatore` deleted (`rowcount=1`); Q8 view (`1001`, `1003`) + direct lookup plan BEFORE `SCAN orders` → AFTER `SEARCH orders USING INDEX idx_orders_customer (customer_id=?)` | **Pass** |
+| **B3 `queries.sql`** | Fresh `:memory:` SQLite (`schema.sql` + `seed.sql`) | `QUERIES_SQL_VERIFIED_OK`: Q1–Q8 exact; Q2 strictly joins non-cancelled orders (verified `Education` drops when `1005` is cancelled); Q7 `Coimbatore` deleted (`rowcount=1`); Q8 view (`1001`, `1003`) + `CROSS JOIN` Q3 plan switches from automatic covering index to **`SEARCH o USING INDEX idx_orders_customer (customer_id=?)`** | **Pass** |

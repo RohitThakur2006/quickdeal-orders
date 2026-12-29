@@ -13,6 +13,8 @@ class QuickDealError(Exception):
 
 
 SQLITE_INT64_MAX = (1 << 63) - 1
+MAX_UNIT_PRICE: float = 1e12
+MAX_MONETARY_VALUE: float = 1e15
 
 
 def _validate_sqlite_int(value: object, field_name: str, *, allow_zero: bool = False) -> int:
@@ -24,6 +26,30 @@ def _validate_sqlite_int(value: object, field_name: str, *, allow_zero: bool = F
     if value > SQLITE_INT64_MAX:
         raise ValueError(f"{field_name} exceeds maximum supported integer ({SQLITE_INT64_MAX}).")
     return value
+
+
+def _validate_unit_price(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("Unit price must be a finite number greater than 0.")
+    try:
+        price = float(value)
+    except OverflowError as exc:
+        raise ValueError("Unit price exceeds supported numeric range.") from exc
+    if not math.isfinite(price) or price <= 0.0:
+        raise ValueError("Unit price must be a finite number greater than 0.")
+    if price > MAX_UNIT_PRICE:
+        raise ValueError("Unit price exceeds supported numeric range.")
+    return price
+
+
+def _validate_monetary_amount(amount: object) -> float:
+    try:
+        value = float(amount)  # type: ignore[arg-type]
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("Order amount exceeds supported numeric range.") from exc
+    if not math.isfinite(value) or abs(value) > MAX_MONETARY_VALUE:
+        raise ValueError("Order amount exceeds supported numeric range.")
+    return round(value, 2)
 
 
 class InsufficientStockError(QuickDealError):
@@ -101,7 +127,10 @@ class StandardDiscount(DiscountPolicy):
         return self._percent
 
     def net_amount(self, gross: float, total_qty: int = 0) -> float:
-        return round(float(gross) * (1.0 - self.effective_percent(total_qty) / 100.0), 2)
+        gross_val = _validate_monetary_amount(gross)
+        return _validate_monetary_amount(
+            gross_val * (1.0 - self.effective_percent(total_qty) / 100.0)
+        )
 
     def __repr__(self) -> str:
         return f"StandardDiscount(percent={self._percent})"
@@ -131,8 +160,9 @@ class BulkOrderDiscount(StandardDiscount):
         return effective
 
     def net_amount(self, gross: float, total_qty: int = 0) -> float:
+        gross_val = _validate_monetary_amount(gross)
         effective = self.effective_percent(total_qty)
-        return round(float(gross) * (1.0 - effective / 100.0), 2)
+        return _validate_monetary_amount(gross_val * (1.0 - effective / 100.0))
 
     def __repr__(self) -> str:
         return (
@@ -157,20 +187,14 @@ class Product:
             raise ValueError("Product code must be non-empty.")
         if not name or not str(name).strip():
             raise ValueError("Product name must be non-empty.")
-        if (
-            isinstance(unit_price, bool)
-            or not isinstance(unit_price, (int, float))
-            or not math.isfinite(float(unit_price))
-            or float(unit_price) <= 0.0
-        ):
-            raise ValueError("Unit price must be a finite number greater than 0.")
+        price = _validate_unit_price(unit_price)
         stock_qty = _validate_sqlite_int(stock_qty, "Stock quantity", allow_zero=True)
 
         self.product_id = product_id
         self.product_code = product_code.strip()
         self.name = name.strip()
         self.category = category
-        self.unit_price = float(unit_price)
+        self.unit_price = price
         self._stock_qty = stock_qty
 
     @property
@@ -243,18 +267,7 @@ class OrderItem:
         item_id: Optional[int] = None,
     ) -> None:
         quantity = _validate_sqlite_int(quantity, "Quantity", allow_zero=False)
-        if unit_price is None:
-            price = product.unit_price
-        else:
-            if (
-                isinstance(unit_price, bool)
-                or not isinstance(unit_price, (int, float))
-                or not math.isfinite(float(unit_price))
-            ):
-                raise ValueError("Unit price must be a finite number greater than 0.")
-            price = float(unit_price)
-        if price <= 0.0:
-            raise ValueError("Unit price must be a finite number greater than 0.")
+        price = product.unit_price if unit_price is None else _validate_unit_price(unit_price)
 
         self.product = product
         self.quantity = quantity
@@ -263,7 +276,11 @@ class OrderItem:
 
     def line_total(self) -> float:
         """Return rounded line total (quantity * unit_price)."""
-        return round(self.quantity * self.unit_price, 2)
+        try:
+            raw_total = float(self.quantity) * self.unit_price
+        except OverflowError as exc:
+            raise ValueError("Order amount exceeds supported numeric range.") from exc
+        return _validate_monetary_amount(raw_total)
 
     def __str__(self) -> str:
         return (
@@ -321,7 +338,8 @@ class Order:
 
     def gross(self) -> float:
         """Return rounded gross order total before discount."""
-        return round(sum(item.line_total() for item in self.items.values()), 2)
+        total = sum(item.line_total() for item in self.items.values())
+        return _validate_monetary_amount(total)
 
     def effective_discount_percent(self) -> float:
         """Return the effective discount percentage for this order's current quantity."""
@@ -329,7 +347,9 @@ class Order:
 
     def net(self) -> float:
         """Return net order total after applying the configured discount policy."""
-        return self.discount_policy.net_amount(self.gross(), self.total_qty())
+        return _validate_monetary_amount(
+            self.discount_policy.net_amount(self.gross(), self.total_qty())
+        )
 
     def priority(self) -> str:
         """Classify the order as 'High Value' (net >= 100000) or 'Standard'."""

@@ -31,7 +31,7 @@ quickdeal-orders/
 ## Prerequisites & Setup
 
 - **Python 3.10+** (verified on Python **3.12.10**).
-- **Zero external `pip` dependencies** — uses only the Python standard library (`sqlite3`, `hashlib`, `hmac`, `secrets`, `abc`, `math`, `json`, `logging`, `datetime`, `pathlib`, `unittest`).
+- **Zero external `pip` dependencies** — uses only the Python standard library (`sqlite3`, `hashlib`, `hmac`, `os`, `abc`, `math`, `json`, `logging`, `datetime`, `pathlib`, `unittest`).
 
 ```powershell
 cd quickdeal-orders
