@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import getpass
+import math
 from pathlib import Path
 import sys
 from typing import Optional
@@ -56,6 +57,9 @@ def prompt_float(
             value = float(raw)
         except ValueError:
             print("Please enter a valid number.")
+            continue
+        if math.isnan(value) or math.isinf(value):
+            print("Please enter a valid finite number.")
             continue
         if min_value is not None and value < min_value:
             print(f"Please enter a number >= {min_value}.")
@@ -200,7 +204,7 @@ def handle_place_order(service: QuickDealService, user: User) -> None:
         return
 
     print(f"Order {order.order_id} created for {order.customer.name}")
-    print(f"Gross {order.gross():.2f} | Discount {order.discount_policy.percent:.2f}%")
+    print(f"Gross {order.gross():.2f} | Discount {order.effective_discount_percent():.2f}%")
     print(f"Net {order.net():.2f} | {order.priority()} | {order.status}")
 
 
@@ -254,7 +258,7 @@ def handle_view_order(service: QuickDealService) -> None:
         print(f"Order {order_id} not found.")
         return
     print(str(order))
-    print(f"Date: {order.order_date} | Discount: {order.discount_policy.percent:.2f}%")
+    print(f"Date: {order.order_date} | Discount: {order.effective_discount_percent():.2f}%")
     if order.cancel_reason:
         print(f"Cancel reason: {order.cancel_reason}")
     print("Items:")
@@ -265,7 +269,7 @@ def handle_view_order(service: QuickDealService) -> None:
 def handle_reports(service: QuickDealService) -> None:
     report = service.get_reports()
     print(f"Orders counted: {report['orders_counted']}")
-    print(f"Total net value: {report['total_net_value']:.2f}")
+    print(f"Total net value (excl. cancelled): {report['total_net_value']:.2f}")
     print(
         f"High Value: {report['high_value_count']} | Standard: {report['standard_count']}"
     )
@@ -282,8 +286,8 @@ def handle_search_customer(service: QuickDealService) -> None:
         return
     for customer in matches:
         print(
-            f"  {customer.customer_id}: {customer.name} "
-            f"({customer.industry}, {customer.city}) <{customer.email}>"
+            f"{customer.customer_id} | {customer.name} | "
+            f"{customer.industry} | {customer.city}"
         )
 
 

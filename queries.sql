@@ -51,11 +51,13 @@ WHERE o.status != 'Cancelled'
 GROUP BY o.order_id, c.name, o.status, o.discount_percent
 ORDER BY (SUM(oi.quantity * oi.unit_price) * (1 - o.discount_percent / 100.0)) DESC;
 
--- Q2: Distinct customer industries in alphabetical order
+-- Q2: Distinct industries of customers with non-cancelled orders, in alphabetical order
 -- Expected: Education, Healthcare, IT Services, Retail
-SELECT DISTINCT industry
-FROM customers
-ORDER BY industry ASC;
+SELECT DISTINCT c.industry
+FROM customers c
+JOIN orders o ON o.customer_id = c.customer_id
+WHERE o.status != 'Cancelled'
+ORDER BY c.industry ASC;
 
 -- Q3: Customers with non-cancelled order count and total net value > 80000, highest first
 SELECT
@@ -160,8 +162,9 @@ SELECT order_id, status FROM orders WHERE customer_id = 1;
 CREATE INDEX idx_orders_customer ON orders(customer_id);
 
 -- Q8c: EXPLAIN QUERY PLAN for Q3 AFTER index idx_orders_customer
--- Note: On the tiny 6-row seed table, SQLite's optimizer still starts from order_items
--- and joins orders/customers via INTEGER PRIMARY KEY (rowid=?).
+-- Note: On the tiny 6-row seed table, SQLite's cost-based optimizer still chooses to
+-- scan order_items first and join orders/customers via INTEGER PRIMARY KEY (rowid=?).
+-- See the direct customer_id lookup below for the index plan switch on this dataset.
 EXPLAIN QUERY PLAN
 SELECT
     c.name AS customer_name,

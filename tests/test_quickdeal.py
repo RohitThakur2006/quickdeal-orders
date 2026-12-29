@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from io import StringIO
 import json
 from pathlib import Path
 import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 if str(PROJECT_DIR) not in sys.path:
@@ -19,10 +21,12 @@ from models import (
     InsufficientStockError,
     InvalidDiscountError,
     Order,
+    OrderItem,
     OrderStateError,
     Product,
     StandardDiscount,
 )
+import main
 from repository import SqliteOrderRepository, verify_password
 from service import QuickDealService
 
@@ -197,14 +201,153 @@ class TestConstraintsTransactionsAndSecurity(QuickDealTestBase):
         )
 
     def test_b6_duplicate_customer_email_friendly_error(self) -> None:
-        """B6 #4: Duplicate customer email is rejected with a friendly message and no row added."""
+        """B6 #4: Duplicate customer email is rejected with exact friendly message and no row added."""
         before_count = len(self.repo.list_customers())
         with self.assertRaises(ValueError) as ctx:
             self.service.add_customer(
                 "Apex Trading", "IT Services", "Chennai", "accounts@apex.example"
             )
-        self.assertIn("already exists", str(ctx.exception))
+        self.assertEqual(str(ctx.exception), "A customer with this email already exists.")
         self.assertEqual(len(self.repo.list_customers()), before_count)
+
+    def test_b6_delete_customer_with_orders_friendly_error(self) -> None:
+        """B6 #3: service.delete_customer raises friendly ValueError and logs FK failure."""
+        with self.assertRaises(ValueError) as ctx:
+            self.service.delete_customer(1)
+        self.assertEqual(str(ctx.exception), "Customer has orders and cannot be deleted.")
+        log_text = self.log_path.read_text(encoding="utf-8")
+        self.assertIn("Delete customer 1 failed: FOREIGN KEY constraint failed", log_text)
+        self.assertIsNotNone(self.repo.get_customer_by_id(1))
+
+        temp_cust = self.service.add_customer(
+            "Temp Co", "Logistics", "Pune", "temp@tempco.example"
+        )
+        assert temp_cust.customer_id is not None
+        self.assertTrue(self.service.delete_customer(temp_cust.customer_id))
+        self.assertIsNone(self.repo.get_customer_by_id(temp_cust.customer_id))
+
+    def test_bulk_discount_persists_effective_percent_on_reload(self) -> None:
+        """Bulk order discount (extra 2% at qty >= 20) persists and matches after reload."""
+        order = self.service.place_order(
+            self.karthik,
+            2,
+            {"P002": 20},
+            discount_percent=5,
+            use_bulk_policy=True,
+        )
+        self.assertEqual(order.effective_discount_percent(), 7.0)
+        self.assertEqual(order.gross(), 16000.00)
+        self.assertEqual(order.net(), 14880.00)
+
+        reloaded = self.repo.get(order.order_id)
+        assert reloaded is not None
+        self.assertEqual(reloaded.effective_discount_percent(), 7.0)
+        self.assertEqual(reloaded.net(), 14880.00)
+
+        summary_rows = {r["order_id"]: r for r in self.repo.get_all_orders_summary()}
+        self.assertEqual(summary_rows[order.order_id]["discount_percent"], 7.0)
+        self.assertEqual(summary_rows[order.order_id]["net_amount"], 14880.00)
+
+    def test_bulk_discount_effective_limits_rbac_and_cap(self) -> None:
+        """Effective bulk discount enforces CLERK 10% RBAC and global 30% cap."""
+        # CLERK: 9% base + 2% bulk at qty 20 = 11% effective -> denied
+        with self.assertRaises(PermissionError) as ctx:
+            self.service.place_order(
+                self.meera,
+                2,
+                {"P002": 20},
+                discount_percent=9,
+                use_bulk_policy=True,
+            )
+        self.assertIn("[DENIED]", str(ctx.exception))
+        log_text = self.log_path.read_text(encoding="utf-8")
+        self.assertIn("WARN | Discount 11.00% denied for role CLERK", log_text)
+
+        # CLERK: 9% base with qty 19 (< 20) = 9% effective -> allowed
+        ok_order = self.service.place_order(
+            self.meera,
+            2,
+            {"P002": 19},
+            discount_percent=9,
+            use_bulk_policy=True,
+        )
+        self.assertEqual(ok_order.effective_discount_percent(), 9.0)
+
+        # MANAGER: 29% base + 2% bulk at qty 20 = 31% effective -> InvalidDiscountError
+        with self.assertRaises(InvalidDiscountError) as inv_ctx:
+            self.service.place_order(
+                self.karthik,
+                2,
+                {"P002": 20},
+                discount_percent=29,
+                use_bulk_policy=True,
+            )
+        self.assertEqual(str(inv_ctx.exception), "Discount must be between 0 and 30 percent.")
+
+    def test_ship_draft_order_rejected(self) -> None:
+        """Shipping a Draft order raises OrderStateError requiring Submitted/Approved."""
+        customer = self.repo.get_customer_by_id(1)
+        product = self.repo.get_product_by_code("P002")
+        assert customer is not None and product is not None
+        draft = Order(customer, StandardDiscount(0), status="Draft")
+        draft.add_item(product, 1)
+        saved = self.repo.add(draft)
+        with self.assertRaises(OrderStateError) as ctx:
+            self.service.ship_order(saved.order_id)
+        self.assertEqual(
+            str(ctx.exception),
+            f"Order {saved.order_id} is Draft and must be Submitted or Approved before shipping.",
+        )
+
+    def test_non_finite_float_inputs_rejected(self) -> None:
+        """NaN and Inf floats are rejected across models and CLI prompt_float."""
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(InvalidDiscountError):
+                StandardDiscount(bad)
+            with self.assertRaises(InvalidDiscountError):
+                BulkOrderDiscount(0.0, extra=bad)
+            with self.assertRaises(ValueError):
+                Product(1, "PX1", "Bad Float", "Accessories", bad, 5)
+            good_prod = Product(1, "PX2", "Good", "Accessories", 100.0, 5)
+            with self.assertRaises(ValueError):
+                OrderItem(good_prod, 1, unit_price=bad)
+
+        with patch("builtins.input", side_effect=["nan", "inf", "-inf", "12.5"]):
+            buf = StringIO()
+            with patch("sys.stdout", buf):
+                val = main.prompt_float("Price: ")
+        self.assertEqual(val, 12.5)
+        self.assertIn("Please enter a valid finite number.", buf.getvalue())
+
+    def test_huge_sqlite_ids_handled_safely(self) -> None:
+        """Out-of-range int64 IDs do not crash SQLite with OverflowError."""
+        huge_id = 10**30
+        self.assertIsNone(self.repo.get(huge_id))
+        self.assertIsNone(self.repo.get_customer_by_id(huge_id))
+        self.assertFalse(self.repo.delete(huge_id))
+        self.assertFalse(self.repo.delete_customer(huge_id))
+        self.assertFalse(self.service.delete_customer(huge_id))
+        with self.assertRaises(OrderStateError) as ship_ctx:
+            self.repo.ship_order_atomic(huge_id)
+        self.assertEqual(str(ship_ctx.exception), f"Order {huge_id} not found.")
+        with self.assertRaises(OrderStateError) as cancel_ctx:
+            self.repo.cancel_order(huge_id, "Invalid ID")
+        self.assertEqual(str(cancel_ctx.exception), f"Order {huge_id} not found.")
+
+    def test_cli_reports_and_search_wording(self) -> None:
+        """CLI Reports and Search Customer match assessment brief wording."""
+        rep_buf = StringIO()
+        with patch("sys.stdout", rep_buf):
+            main.handle_reports(self.service)
+        self.assertIn("Total net value (excl. cancelled): 403550.00", rep_buf.getvalue())
+
+        search_buf = StringIO()
+        with patch("builtins.input", return_value="nov"), patch("sys.stdout", search_buf):
+            main.handle_search_customer(self.service)
+        self.assertEqual(
+            search_buf.getvalue().strip(),
+            "3 | Nova Healthcare | Healthcare | Coimbatore",
+        )
 
     def test_b6_double_ship_raises_order_state_error(self) -> None:
         """B6 #5: Shipping order 1002 a second time raises OrderStateError."""

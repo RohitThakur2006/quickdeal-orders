@@ -23,19 +23,19 @@ quickdeal-orders/
 │   ├── test_report.md                  # B7 test report table (TC01–TC10 + IT01)
 │   └── debugging_log.md                # B7 debugging log (syntax, runtime, logical)
 ├── report.json                         # Generated JSON report from scenario S11
-├── app.log                             # Sample structured audit log (ignored by Git)
+├── app.log                             # Sample run audit log (ignored by .gitignore; force-added for B9)
 ├── .gitignore                          # Ignores *.db, app.log, __pycache__/, .venv/
-├── DEEPSEEK_SCREENSHOT_INSTRUCTIONS.md # Step-by-step screenshot capture guide
+├── DEEPSEEK_SCREENSHOT_INSTRUCTIONS.md # Step-by-step screenshot capture guide (used with DeepSeek)
 └── README.md
 ```
 
 ## Prerequisites & Setup
 
 - **Python 3.10+** (verified on Python **3.12.10**).
-- **Zero external `pip` dependencies** — uses only the Python standard library (`sqlite3`, `hashlib`, `hmac`, `secrets`, `abc`, `json`, `logging`, `datetime`, `pathlib`, `unittest`).
+- **Zero external `pip` dependencies** — uses only the Python standard library (`sqlite3`, `hashlib`, `hmac`, `secrets`, `abc`, `math`, `json`, `logging`, `datetime`, `pathlib`, `unittest`).
 
 ```powershell
-cd "c:\Users\rohit_t\OneDrive - LevelShift\Desktop\Mini Project\quickdeal-orders"
+cd quickdeal-orders
 python --version
 ```
 
@@ -51,8 +51,8 @@ At login, `verify_password(plain, stored)` extracts the salt, re-derives the has
 
 | Username | Role | Demo Password | Note |
 | --- | --- | --- | --- |
-| `meera` | `CLERK` | `QuickDeal@2026` | Max `10%` discount; cannot cancel `Approved` orders |
-| `karthik` | `MANAGER` | `QuickDeal@2026` | Max `30%` discount; can cancel `Approved` orders |
+| `meera` | `CLERK` | `QuickDeal@2026` | Max `10%` **effective** discount; cannot cancel `Approved` orders |
+| `karthik` | `MANAGER` | `QuickDeal@2026` | Max `30%` **effective** discount; can cancel `Approved` orders |
 
 Because each user receives a different random 16-byte salt, `meera` and `karthik` produce **two visibly distinct `password_hash` values** in `users` despite sharing the same demo password.
 
@@ -84,11 +84,21 @@ Menu options:
 
 `1 Add customer` | `2 Add product` | `3 Place order` | `4 Ship order` | `5 Cancel order` | `6 View order` | `7 Reports` | `8 Search customer` | `9 Export report (JSON)` | `0 Exit`
 
-Follow scenarios **S1–S11** on a freshly seeded database to reproduce the acceptance run (`1007` created & cancelled, `1002` shipped, `1008` atomic rollback on `P001`, and `report.json` exported).
+- **Effective Discount Policy (R2, R3, R7b):** When `BulkOrderDiscount` applies (total quantity ≥ `20`, `+2%` extra), both persistence (`orders.discount_percent`) and RBAC/range checks evaluate the **effective discount** (`CLERK ≤ 10%`, overall `≤ 30%`). Answer **`N`** at the bulk-discount prompt during scenario **S8** to match the assessment net total (`3260500.00`).
+- Follow scenarios **S1–S11** on a freshly seeded database to reproduce the acceptance run (`1007` created & cancelled, `1002` shipped, `1008` atomic rollback on `P001`, and `report.json` exported).
 
 ## Run SQL Queries & Constraint Tests
 
-All **B2 constraint tests** (5 failing cases) and **B3 queries (Q1–Q8, `v_order_summary`, `EXPLAIN QUERY PLAN` before/after `idx_orders_customer`)** live in [queries.sql](file:///c:/Users/rohit_t/OneDrive%20-%20LevelShift/Desktop/Mini%20Project/quickdeal-orders/queries.sql). Run them via `sqlite3` (if installed) or Python's built-in `sqlite3` module (see [DEEPSEEK_SCREENSHOT_INSTRUCTIONS.md](file:///c:/Users/rohit_t/OneDrive%20-%20LevelShift/Desktop/Mini%20Project/quickdeal-orders/DEEPSEEK_SCREENSHOT_INSTRUCTIONS.md) for copy-paste PowerShell commands).
+All **B2 constraint tests** (5 failing cases) and **B3 queries (Q1–Q8, `v_order_summary`, `EXPLAIN QUERY PLAN` before/after `idx_orders_customer`)** live in [queries.sql](./queries.sql). Run them via `sqlite3` (if installed) or Python's built-in `sqlite3` module. Step-by-step PowerShell screenshot commands (authored for DeepSeek computer-use evidence capture) are documented in [DEEPSEEK_SCREENSHOT_INSTRUCTIONS.md](./DEEPSEEK_SCREENSHOT_INSTRUCTIONS.md).
+
+## Documentation Index (`docs/`)
+
+- [Requirements & Technology Note (B1)](./docs/requirements.md)
+- [ER Diagram, Three-Tier Architecture & SDLC Table (B1)](./docs/architecture_and_er.md)
+- [Normalisation (1NF → 2NF → 3NF), SQL Categories & Index Note (B2 & B3)](./docs/normalisation_and_sql_notes.md)
+- [ACID, Hashing vs Encryption & REST API Notes (B6, B8 & B9)](./docs/acid_security_rest.md)
+- [Test Report (B7)](./docs/test_report.md)
+- [Debugging Log (B7)](./docs/debugging_log.md)
 
 ## Run Automated Tests (B7)
 
@@ -96,7 +106,7 @@ All **B2 constraint tests** (5 failing cases) and **B3 queries (Q1–Q8, `v_orde
 python -m unittest discover -s tests -v
 ```
 
-Covers `TC01`–`TC10`, B2 constraints, B6 rollback/duplicate/state errors, B8 SQLi/salted-hash/RBAC tests, and `IT01` (full **S1–S11** integration flow) against an isolated `:memory:` SQLite database.
+Covers `TC01`–`TC10`, B2 constraints, B6 rollback/duplicate/state/FK-delete errors, B8 SQLi/salted-hash/RBAC tests, bulk-discount persistence & effective-limit enforcement, `nan`/`inf` float and huge-ID guards, `Draft`-order ship rejection, and `IT01` (full **S1–S11** integration flow) against an isolated `:memory:` SQLite database.
 
 ## Expected `report.json` Output (After S10 / Menu 9)
 
@@ -116,10 +126,16 @@ Covers `TC01`–`TC10`, B2 constraints, B6 rollback/duplicate/state errors, B8 S
 
 *(Note: `generated_on` reflects the system date when menu option `9` is executed.)*
 
-## Git Workflow (B9)
+## Git Workflow & `app.log` Note (B9)
 
 - Minimum **8 meaningful commits** on the repository.
 - `.gitignore` excludes `app.log`, `*.db`, `*.sqlite`, `*.sqlite3`, `__pycache__/`, `*.pyc`, `.venv/`, and `.pytest_cache/` (while keeping `report.json` tracked).
+- **Sample `app.log` submission note:** `app.log` stays ignored by default in `.gitignore` so routine local CLI runs do not dirty Git history; for the Part B Section 3 deliverable ("and a sample `app.log`"), commit a clean S1–S11 run log explicitly with:
+
+```powershell
+git add -f app.log
+```
+
 - `BulkOrderDiscount` was developed on branch **`feature/discount-policy`** and merged into **`main`** using `--no-ff`.
 - Inspect history:
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Dict, Optional
@@ -59,6 +60,10 @@ class DiscountPolicy(ABC):
         """Return the base discount percentage."""
 
     @abstractmethod
+    def effective_percent(self, total_qty: int = 0) -> float:
+        """Return the effective discount percentage applied for the given total quantity."""
+
+    @abstractmethod
     def net_amount(self, gross: float, total_qty: int = 0) -> float:
         """Calculate the net order amount after applying this discount policy."""
 
@@ -70,7 +75,7 @@ class StandardDiscount(DiscountPolicy):
         if isinstance(percent, bool) or not isinstance(percent, (int, float)):
             raise InvalidDiscountError("Discount must be between 0 and 30 percent.")
         pct = float(percent)
-        if not (0.0 <= pct <= 30.0):
+        if not math.isfinite(pct) or not (0.0 <= pct <= 30.0):
             raise InvalidDiscountError("Discount must be between 0 and 30 percent.")
         self._percent = pct
 
@@ -78,8 +83,11 @@ class StandardDiscount(DiscountPolicy):
     def percent(self) -> float:
         return self._percent
 
+    def effective_percent(self, total_qty: int = 0) -> float:
+        return self._percent
+
     def net_amount(self, gross: float, total_qty: int = 0) -> float:
-        return round(float(gross) * (1.0 - self._percent / 100.0), 2)
+        return round(float(gross) * (1.0 - self.effective_percent(total_qty) / 100.0), 2)
 
     def __repr__(self) -> str:
         return f"StandardDiscount(percent={self._percent})"
@@ -92,13 +100,24 @@ class BulkOrderDiscount(StandardDiscount):
         super().__init__(percent)
         if isinstance(min_qty, bool) or not isinstance(min_qty, int) or min_qty < 0:
             raise ValueError("min_qty must be a non-negative integer.")
-        if isinstance(extra, bool) or not isinstance(extra, (int, float)) or extra < 0:
-            raise InvalidDiscountError("Extra bulk discount cannot be negative.")
+        if (
+            isinstance(extra, bool)
+            or not isinstance(extra, (int, float))
+            or not math.isfinite(float(extra))
+            or float(extra) < 0.0
+        ):
+            raise InvalidDiscountError("Extra bulk discount must be a finite non-negative number.")
         self.min_qty = min_qty
         self.extra = float(extra)
 
-    def net_amount(self, gross: float, total_qty: int = 0) -> float:
+    def effective_percent(self, total_qty: int = 0) -> float:
         effective = self._percent + self.extra if total_qty >= self.min_qty else self._percent
+        if not math.isfinite(effective) or effective > 30.0:
+            raise InvalidDiscountError("Discount must be between 0 and 30 percent.")
+        return effective
+
+    def net_amount(self, gross: float, total_qty: int = 0) -> float:
+        effective = self.effective_percent(total_qty)
         return round(float(gross) * (1.0 - effective / 100.0), 2)
 
     def __repr__(self) -> str:
@@ -124,8 +143,13 @@ class Product:
             raise ValueError("Product code must be non-empty.")
         if not name or not str(name).strip():
             raise ValueError("Product name must be non-empty.")
-        if isinstance(unit_price, bool) or not isinstance(unit_price, (int, float)) or unit_price <= 0:
-            raise ValueError("Unit price must be greater than 0.")
+        if (
+            isinstance(unit_price, bool)
+            or not isinstance(unit_price, (int, float))
+            or not math.isfinite(float(unit_price))
+            or float(unit_price) <= 0.0
+        ):
+            raise ValueError("Unit price must be a finite number greater than 0.")
         if isinstance(stock_qty, bool) or not isinstance(stock_qty, int) or stock_qty < 0:
             raise ValueError("Stock quantity must be a non-negative integer.")
 
@@ -207,9 +231,18 @@ class OrderItem:
     ) -> None:
         if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
             raise ValueError("Quantity must be a positive integer.")
-        price = product.unit_price if unit_price is None else float(unit_price)
-        if price <= 0:
-            raise ValueError("Unit price must be greater than 0.")
+        if unit_price is None:
+            price = product.unit_price
+        else:
+            if (
+                isinstance(unit_price, bool)
+                or not isinstance(unit_price, (int, float))
+                or not math.isfinite(float(unit_price))
+            ):
+                raise ValueError("Unit price must be a finite number greater than 0.")
+            price = float(unit_price)
+        if price <= 0.0:
+            raise ValueError("Unit price must be a finite number greater than 0.")
 
         self.product = product
         self.quantity = quantity
@@ -277,6 +310,10 @@ class Order:
     def gross(self) -> float:
         """Return rounded gross order total before discount."""
         return round(sum(item.line_total() for item in self.items.values()), 2)
+
+    def effective_discount_percent(self) -> float:
+        """Return the effective discount percentage for this order's current quantity."""
+        return self.discount_policy.effective_percent(self.total_qty())
 
     def net(self) -> float:
         """Return net order total after applying the configured discount policy."""

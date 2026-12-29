@@ -105,11 +105,23 @@ class QuickDealService:
             customer = self.repo.add_customer(name, industry, city, email)
         except sqlite3.IntegrityError as exc:
             self.logger.warning("Duplicate customer email rejected: %s", email.strip())
-            raise ValueError(
-                f"A customer with email '{email.strip()}' already exists."
-            ) from exc
+            raise ValueError("A customer with this email already exists.") from exc
         self.logger.info("Customer %s created (%s)", customer.customer_id, customer.name)
         return customer
+
+    def delete_customer(self, customer_id: int) -> bool:
+        """Delete a customer, raising a friendly ValueError if orders reference it."""
+        try:
+            deleted = self.repo.delete_customer(customer_id)
+        except sqlite3.IntegrityError as exc:
+            self.logger.warning(
+                "Delete customer %s failed: FOREIGN KEY constraint failed",
+                customer_id,
+            )
+            raise ValueError("Customer has orders and cannot be deleted.") from exc
+        if deleted:
+            self.logger.info("Customer %s deleted", customer_id)
+        return deleted
 
     def add_product(
         self,
@@ -157,13 +169,6 @@ class QuickDealService:
             if use_bulk_policy
             else StandardDiscount(discount_percent)
         )
-        pct = policy.percent
-
-        if user.role == "CLERK" and pct > 10.0:
-            self.logger.warning("Discount %.2f%% denied for role %s", pct, user.role)
-            raise PermissionError(
-                "[DENIED] Discounts above 10% need a MANAGER login. Order not created."
-            )
 
         customer = self.repo.get_customer_by_id(customer_id)
         if customer is None:
@@ -175,6 +180,13 @@ class QuickDealService:
             if product is None:
                 raise ValueError(f"Product {code} not found.")
             order.add_item(product, qty)
+
+        eff_pct = order.effective_discount_percent()
+        if user.role == "CLERK" and eff_pct > 10.0:
+            self.logger.warning("Discount %.2f%% denied for role %s", eff_pct, user.role)
+            raise PermissionError(
+                "[DENIED] Discounts above 10% need a MANAGER login. Order not created."
+            )
 
         saved = self.repo.add(order)
         self.logger.info(

@@ -26,6 +26,18 @@ PBKDF2_ALGORITHM = "sha256"
 PBKDF2_ITERATIONS = 100000
 PBKDF2_SCHEME = "pbkdf2_sha256"
 
+SQLITE_INT64_MIN = -(1 << 63)
+SQLITE_INT64_MAX = (1 << 63) - 1
+
+
+def _is_sqlite_int64(value: Any) -> bool:
+    """Return True if value is a non-bool integer fitting in SQLite signed 64-bit range."""
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, int)
+        and SQLITE_INT64_MIN <= value <= SQLITE_INT64_MAX
+    )
+
 
 def hash_password(plain: str) -> str:
     """Hash a plaintext password using PBKDF2-HMAC-SHA256 with a random 16-byte salt."""
@@ -153,7 +165,7 @@ class SqliteOrderRepository(Repository):
         if order.customer.customer_id is None:
             raise ValueError("Order customer must be persisted with a valid customer_id.")
         order_date = order.order_date or date.today().isoformat()
-        discount_pct = float(order.discount_policy.percent)
+        discount_pct = float(order.effective_discount_percent())
 
         self._begin()
         try:
@@ -208,6 +220,8 @@ class SqliteOrderRepository(Repository):
 
     def get(self, order_id: int) -> Optional[Order]:
         """Fetch an order with its customer and line items."""
+        if not _is_sqlite_int64(order_id):
+            return None
         row = self.conn.execute(
             """
             SELECT
@@ -293,7 +307,7 @@ class SqliteOrderRepository(Repository):
         if order.customer.customer_id is None:
             raise ValueError("Order customer must have a valid customer_id.")
         order_date = order.order_date or date.today().isoformat()
-        discount_pct = float(order.discount_policy.percent)
+        discount_pct = float(order.effective_discount_percent())
 
         self._begin()
         try:
@@ -339,6 +353,8 @@ class SqliteOrderRepository(Repository):
 
     def delete(self, order_id: int) -> bool:
         """Delete an order and its line items inside one transaction."""
+        if not _is_sqlite_int64(order_id):
+            return False
         self._begin()
         try:
             self.conn.execute("DELETE FROM order_items WHERE order_id = ?", (order_id,))
@@ -405,6 +421,8 @@ class SqliteOrderRepository(Repository):
 
     def get_customer_by_id(self, customer_id: int) -> Optional[Customer]:
         """Retrieve a customer by primary key."""
+        if not _is_sqlite_int64(customer_id):
+            return None
         row = self.conn.execute(
             """
             SELECT customer_id, name, industry, city, email, created_at
@@ -447,6 +465,8 @@ class SqliteOrderRepository(Repository):
 
     def delete_customer(self, customer_id: int) -> bool:
         """Delete a customer (foreign key constraints protect customers with orders)."""
+        if not _is_sqlite_int64(customer_id):
+            return False
         self._begin()
         try:
             cur = self.conn.execute(
@@ -612,6 +632,8 @@ class SqliteOrderRepository(Repository):
         rolled back so no partial stock updates persist.
         """
         changes: list[tuple[str, int, int]] = []
+        if not _is_sqlite_int64(order_id):
+            raise OrderStateError(f"Order {order_id} not found.")
         self._begin()
         try:
             order_row = self.conn.execute(
@@ -622,6 +644,10 @@ class SqliteOrderRepository(Repository):
                 raise OrderStateError(f"Order {order_id} not found.")
 
             status = order_row["status"]
+            if status == "Draft":
+                raise OrderStateError(
+                    f"Order {order_id} is Draft and must be Submitted or Approved before shipping."
+                )
             if status == "Shipped":
                 raise OrderStateError(f"Order {order_id} is already Shipped.")
             if status == "Cancelled":
@@ -682,6 +708,8 @@ class SqliteOrderRepository(Repository):
         clean_reason = reason.strip()
         if not clean_reason:
             raise ValueError("A cancellation reason is required.")
+        if not _is_sqlite_int64(order_id):
+            raise OrderStateError(f"Order {order_id} not found.")
 
         self._begin()
         try:
